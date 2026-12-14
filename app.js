@@ -1,5 +1,5 @@
 /* 游戏宝箱 · 中文版 · 前端逻辑
-   数据：games.js 里的 SEED_GAMES 为初始目录；用户的增改删、收藏、评分和历史记录存在浏览器 localStorage。 */
+   数据：games.js 里的 SEED_GAMES 为初始目录；用户的增改、收藏、评分和历史记录存在浏览器 localStorage。 */
 (function () {
   'use strict';
 
@@ -39,13 +39,33 @@
   }
   function save() { localStorage.setItem(KEY, JSON.stringify(store)); }
 
+  // 删除功能已取消。旧版本留下的“已删除”标记在这里清掉，被误删的游戏会自动回来。
+  (function migrate() {
+    const seeds = new Map((window.SEED_GAMES || []).map(g => [g.id, g]));
+    let changed = false;
+    Object.keys(store.custom).forEach(id => {
+      if (store.custom[id] !== null) return;
+      const del = (store.history[id] || []).find(e => e.type === 'delete' && e.before);
+      const seed = seeds.get(id);
+      // 用户自己添加或改过的游戏，从删除前的版本恢复；没改过的目录游戏，直接回到原始版本
+      if (del && !(seed && del.before.version === seed.version)) store.custom[id] = del.before;
+      else delete store.custom[id];
+      changed = true;
+    });
+    Object.keys(store.history).forEach(id => {
+      const kept = store.history[id].filter(e => e.type !== 'delete');
+      if (kept.length !== store.history[id].length) { store.history[id] = kept; changed = true; }
+    });
+    if (changed) save();
+  })();
+
   // 合并种子数据和本地改动
   function allGames() {
     const map = new Map();
     (window.SEED_GAMES || []).forEach(g => map.set(g.id, Object.assign({}, g)));
     Object.keys(store.custom).forEach(id => {
       const c = store.custom[id];
-      if (c === null) map.delete(id); else map.set(id, c);
+      if (c) map.set(id, c);
     });
     const list = [...map.values()];
     list.forEach(g => {
@@ -224,8 +244,7 @@
         el('div', { class: 'detail-actions' },
           el('button', { class: 'chip', onclick: () => copyGame(g) }, '📋 复制规则'),
           el('button', { class: 'chip', onclick: () => openForm(id) }, '✎ 编辑'),
-          el('button', { class: 'chip', onclick: () => openHistory(id) }, '🕘 历史'),
-          el('button', { class: 'chip chip-danger', onclick: () => removeGame(id) }, '删除'))
+          el('button', { class: 'chip', onclick: () => openHistory(id) }, '🕘 历史'))
       ));
     $('#dlg-game').showModal();
     body.scrollTop = 0;
@@ -258,14 +277,6 @@
     catch (e) { const ta = $('#copy-text'); ta.value = t; $('#dlg-copy').showModal(); ta.focus(); ta.select(); }
   }
 
-  function removeGame(id) {
-    const g = allGames().find(x => x.id === id); if (!g) return;
-    if (!confirm(`确定要把「${g.name}」从宝箱里拿掉吗？可以在历史记录里恢复。`)) return;
-    pushHistory(id, { type: 'delete', before: g, after: null, who: '' });
-    store.custom[id] = null; save();
-    $('#dlg-game').close(); toast('已删除，可从历史恢复'); render();
-  }
-
   // ---------- 历史 ----------
   function pushHistory(id, entry) {
     const h = store.history[id] || [];
@@ -277,7 +288,7 @@
     const g = allGames().find(x => x.id === id);
     const seed = (window.SEED_GAMES || []).find(x => x.id === id);
     const body = $('#history-body'); body.innerHTML = '';
-    const label = { add: '添加了这个游戏', edit: '修改了内容', delete: '删除了这个游戏', restore: '恢复了' };
+    const label = { add: '添加了这个游戏', edit: '修改了内容', restore: '恢复了' };
     body.append(
       el('div', { class: 'detail-head' }, el('h2', null, '历史：' + (g ? g.name : (h[0] && h[0].before ? h[0].before.name : id))),
         el('button', { class: 'detail-close', 'aria-label': '关闭', onclick: () => $('#dlg-history').close() }, '×')),
